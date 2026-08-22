@@ -163,3 +163,24 @@ html[lang="bn"] .product-admin-main{
 .footer-domain{color:#79d166;font-weight:700}
 @media(max-width:980px){.site-footer .footer-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:620px){.site-footer{padding-top:42px}.site-footer .footer-grid{grid-template-columns:1fr;gap:30px}.footer-brand img{width:190px}.site-footer .copyright{flex-direction:column;gap:8px}}
+
+
+/* PelicanCarebd header logo visibility update */
+.header .brand img,
+.site-header .brand img,
+.navbar .brand img,
+.brand-logo-img{
+  height:76px !important;
+  width:auto !important;
+  max-width:300px !important;
+  object-fit:contain;
+}
+@media(max-width:700px){
+  .header .brand img,
+  .site-header .brand img,
+  .navbar .brand img,
+  .brand-logo-img{
+    height:60px !important;
+    max-width:230px !important;
+  }
+}
