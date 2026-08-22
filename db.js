@@ -39,3 +39,25 @@ function seed(){
  }
 }
 module.exports={db,seed,hashPassword,verifyPassword};
+
+
+// Ensure internal admin comment column exists.
+try{
+  const cols=db.prepare("PRAGMA table_info(orders)").all().map(x=>x.name);
+  if(!cols.includes('admin_note')) db.exec("ALTER TABLE orders ADD COLUMN admin_note TEXT NOT NULL DEFAULT ''");
+}catch(e){ console.error('admin_note migration:', e.message); }
+
+
+
+// Ensure mobile confirmation field exists.
+try{
+  const cols=db.prepare("PRAGMA table_info(orders)").all().map(x=>x.name);
+  if(!cols.includes('mobile_confirm')) db.exec("ALTER TABLE orders ADD COLUMN mobile_confirm TEXT NOT NULL DEFAULT 'Not response'");
+}catch(e){ console.error('mobile_confirm migration:', e.message); }
+
+
+// Track whether this order's deducted stock has already been restored.
+try{
+  const cols=db.prepare("PRAGMA table_info(orders)").all().map(x=>x.name);
+  if(!cols.includes('stock_restored')) db.exec("ALTER TABLE orders ADD COLUMN stock_restored INTEGER NOT NULL DEFAULT 0");
+}catch(e){ console.error('stock_restored migration:', e.message); }

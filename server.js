@@ -158,7 +158,140 @@ ${productContext}`;
   if(method==='GET'&&p==='/api/admin/stats'){const total=Number(db.prepare('SELECT COUNT(*) c FROM orders').get().c),pending=Number(db.prepare("SELECT COUNT(*) c FROM orders WHERE status='Pending'").get().c),delivered=Number(db.prepare("SELECT COUNT(*) c FROM orders WHERE status='Delivered'").get().c),revenue=Number(db.prepare("SELECT COALESCE(SUM(total),0) s FROM orders WHERE status='Delivered'").get().s);return json(res,200,{total,pending,delivered,revenue})}
   if(method==='GET'&&p==='/api/admin/orders'){const os=db.prepare('SELECT * FROM orders ORDER BY id DESC').all(),st=db.prepare('SELECT * FROM order_items WHERE order_id=?');return json(res,200,os.map(o=>({...o,items:st.all(o.id)})))}
   if(method==='GET'&&p==='/api/admin/products')return json(res,200,db.prepare('SELECT * FROM products ORDER BY id DESC').all().map(product));
-  let m=p.match(/^\/api\/admin\/orders\/(\d+)\/status$/);if(method==='PATCH'&&m){const b=await body(req),ok=['Pending','Confirmed','Processing','Shipped','Delivered','Cancelled','Returned'];if(!ok.includes(b.status))return json(res,400,{error:'Invalid status'});db.prepare('UPDATE orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(b.status,m[1]);return json(res,200,{ok:true})}
+  let editOrderMatch=p.match(/^\/api\/admin\/orders\/(\d+)\/items$/);
+  if(method==='PUT'&&editOrderMatch){
+    const oid=Number(editOrderMatch[1]),b=await body(req);
+    const order=db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
+    if(!order)return json(res,404,{error:'Order not found'});
+    if(['Delivered','Cancelled','Returned'].includes(order.status))return json(res,400,{error:'Finalized orders cannot be edited'});
+    if(!Array.isArray(b.items)||!b.items.length)return json(res,400,{error:'At least one product is required'});
+
+    db.exec('BEGIN');
+    try{
+      const oldItems=db.prepare('SELECT * FROM order_items WHERE order_id=?').all(oid);
+      const restore=db.prepare('UPDATE products SET stock=stock+?,updated_at=CURRENT_TIMESTAMP WHERE id=?');
+      for(const it of oldItems){ if(it.product_id) restore.run(Number(it.quantity||0),Number(it.product_id)); }
+
+      // Merge duplicate product lines from the editor.
+      const merged=new Map();
+      for(const raw of b.items){
+        const pid=Number(raw.id||raw.product_id),q=Math.max(0,parseInt(raw.qty||raw.quantity||0,10));
+        if(pid&&q>0)merged.set(pid,(merged.get(pid)||0)+q);
+      }
+      if(!merged.size)throw new Error('At least one product is required');
+
+      const wanted=[];
+      let subtotal=0;
+      for(const [pid,q] of merged){
+        const pr=db.prepare('SELECT * FROM products WHERE id=?').get(pid);
+        if(!pr)throw new Error('Product not found');
+        if(Number(pr.stock)<q)throw new Error(`${pr.name_en} stock is insufficient. Available: ${pr.stock}`);
+        wanted.push({pr,q});
+        subtotal+=Number(pr.price)*q;
+      }
+
+      db.prepare('DELETE FROM order_items WHERE order_id=?').run(oid);
+      const add=db.prepare('INSERT INTO order_items(order_id,product_id,product_name,product_name_bn,unit_price,quantity,line_total) VALUES(?,?,?,?,?,?,?)');
+      const dec=db.prepare('UPDATE products SET stock=stock-?,updated_at=CURRENT_TIMESTAMP WHERE id=?');
+      for(const {pr,q} of wanted){
+        add.run(oid,pr.id,pr.name_en,pr.name_bn,Number(pr.price),q,Number(pr.price)*q);
+        dec.run(q,pr.id);
+      }
+      const delivery=subtotal?(order.area==='dhaka'?80:130):0,total=subtotal+delivery;
+      db.prepare('UPDATE orders SET subtotal=?,delivery_charge=?,total=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(subtotal,delivery,total,oid);
+      db.exec('COMMIT');
+
+      const updated=db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
+      const items=db.prepare('SELECT * FROM order_items WHERE order_id=?').all(oid);
+      return json(res,200,{...updated,items});
+    }catch(e){
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  let noteMatch=p.match(/^\/api\/admin\/orders\/(\d+)\/note$/);
+  if(method==='PATCH'&&noteMatch){
+    const b=await body(req);
+    const note=String(b.note||'').slice(0,3000);
+    const exists=db.prepare('SELECT id FROM orders WHERE id=?').get(Number(noteMatch[1]));
+    if(!exists)return json(res,404,{error:'Order not found'});
+    db.prepare('UPDATE orders SET admin_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(note,Number(noteMatch[1]));
+    return json(res,200,{ok:true,note});
+  }
+  let mobileConfirmMatch=p.match(/^\/api\/admin\/orders\/(\d+)\/mobile-confirm$/);
+  if(method==='PATCH'&&mobileConfirmMatch){
+    const oid=Number(mobileConfirmMatch[1]),b=await body(req);
+    const value=String(b.value||'');
+    const allowed=['Yes','No','Not response'];
+    if(!allowed.includes(value))return json(res,400,{error:'Invalid mobile confirmation value'});
+    const exists=db.prepare('SELECT id FROM orders WHERE id=?').get(oid);
+    if(!exists)return json(res,404,{error:'Order not found'});
+    db.prepare('UPDATE orders SET mobile_confirm=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(value,oid);
+    return json(res,200,{ok:true,value});
+  }
+  let unlockMatch=p.match(/^\/api\/admin\/orders\/(\d+)\/unlock$/);
+  if(method==='PATCH'&&unlockMatch){
+    const oid=Number(unlockMatch[1]);
+    const o=db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
+    if(!o)return json(res,404,{error:'Order not found'});
+    if(!['Delivered','Cancelled','Returned'].includes(o.status))return json(res,400,{error:'Order is not locked'});
+    db.exec('BEGIN');
+    try{
+      if(Number(o.stock_restored)){
+        const items=db.prepare('SELECT product_id,quantity FROM order_items WHERE order_id=?').all(oid);
+        for(const it of items){
+          const pr=db.prepare('SELECT stock,name_en FROM products WHERE id=?').get(it.product_id);
+          if(!pr || Number(pr.stock)<Number(it.quantity||0))throw new Error(`${pr?.name_en||'Product'} stock is insufficient to reopen this order`);
+        }
+        const deduct=db.prepare('UPDATE products SET stock=stock-?,updated_at=CURRENT_TIMESTAMP WHERE id=?');
+        for(const it of items) if(it.product_id) deduct.run(Number(it.quantity||0),Number(it.product_id));
+      }
+      db.prepare("UPDATE orders SET status='Pending',stock_restored=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(oid);
+      db.exec('COMMIT');
+      return json(res,200,{ok:true,status:'Pending'});
+    }catch(e){db.exec('ROLLBACK');throw e}
+  }
+  let m=p.match(/^\/api\/admin\/orders\/(\d+)\/status$/);
+  if(method==='PATCH'&&m){
+    const oid=Number(m[1]),b=await body(req),ok=['Pending','Confirmed','Processing','Shipped','Delivered','Cancelled','Returned'];
+    if(!ok.includes(b.status))return json(res,400,{error:'Invalid status'});
+    const o=db.prepare('SELECT * FROM orders WHERE id=?').get(oid);
+    if(!o)return json(res,404,{error:'Order not found'});
+
+    // Cancelled always restores stock once.
+    if(b.status==='Cancelled' && !Number(o.stock_restored)){
+      db.exec('BEGIN');
+      try{
+        const items=db.prepare('SELECT product_id,quantity FROM order_items WHERE order_id=?').all(oid);
+        const restock=db.prepare('UPDATE products SET stock=stock+?,updated_at=CURRENT_TIMESTAMP WHERE id=?');
+        for(const it of items) if(it.product_id) restock.run(Number(it.quantity||0),Number(it.product_id));
+        db.prepare("UPDATE orders SET status='Cancelled',stock_restored=1,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(oid);
+        db.exec('COMMIT');
+        return json(res,200,{ok:true,status:'Cancelled',stockRestored:true});
+      }catch(e){db.exec('ROLLBACK');throw e}
+    }
+
+    // Returned needs an explicit restock decision from Admin.
+    if(b.status==='Returned'){
+      if(typeof b.restockReturned!=='boolean')return json(res,400,{error:'Returned order requires restock decision'});
+      db.exec('BEGIN');
+      try{
+        if(b.restockReturned && !Number(o.stock_restored)){
+          const items=db.prepare('SELECT product_id,quantity FROM order_items WHERE order_id=?').all(oid);
+          const restock=db.prepare('UPDATE products SET stock=stock+?,updated_at=CURRENT_TIMESTAMP WHERE id=?');
+          for(const it of items) if(it.product_id) restock.run(Number(it.quantity||0),Number(it.product_id));
+          db.prepare("UPDATE orders SET status='Returned',stock_restored=1,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(oid);
+        }else{
+          db.prepare("UPDATE orders SET status='Returned',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(oid);
+        }
+        db.exec('COMMIT');
+        return json(res,200,{ok:true,status:'Returned',stockRestored:!!b.restockReturned});
+      }catch(e){db.exec('ROLLBACK');throw e}
+    }
+
+    db.prepare('UPDATE orders SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(b.status,oid);
+    return json(res,200,{ok:true,status:b.status});
+  }
   m=p.match(/^\/api\/admin\/products\/(\d+)$/);if(method==='PUT'&&m){const cur=db.prepare('SELECT * FROM products WHERE id=?').get(m[1]);if(!cur)return json(res,404,{error:'Product not found'});const x=payload(await body(req),cur.image);db.prepare('UPDATE products SET slug=@slug,name_en=@name_en,name_bn=@name_bn,category=@category,price=@price,old_price=@old_price,stock=@stock,image=@image,description_en=@description_en,description_bn=@description_bn,benefits_en=@benefits_en,benefits_bn=@benefits_bn,ingredients_en=@ingredients_en,ingredients_bn=@ingredients_bn,warning_en=@warning_en,warning_bn=@warning_bn,active=@active,updated_at=CURRENT_TIMESTAMP WHERE id=@id').run({...x,id:Number(m[1])});return json(res,200,product(db.prepare('SELECT * FROM products WHERE id=?').get(m[1])))}
   if(method==='DELETE'&&m){const cur=db.prepare('SELECT image FROM products WHERE id=?').get(m[1]);if(!cur)return json(res,404,{error:'Product not found'});db.prepare('DELETE FROM products WHERE id=?').run(m[1]);if(cur.image&&cur.image.startsWith('/uploads/'))try{fs.unlinkSync(path.join(__dirname,cur.image))}catch{}return json(res,200,{ok:true})}
   if(method==='POST'&&p==='/api/admin/products'){const x=payload(await body(req));if(!x.name_en||!x.name_bn)return json(res,400,{error:'Product name is required'});const i=db.prepare('INSERT INTO products(slug,name_en,name_bn,category,price,old_price,stock,image,description_en,description_bn,benefits_en,benefits_bn,ingredients_en,ingredients_bn,warning_en,warning_bn,active) VALUES(@slug,@name_en,@name_bn,@category,@price,@old_price,@stock,@image,@description_en,@description_bn,@benefits_en,@benefits_bn,@ingredients_en,@ingredients_bn,@warning_en,@warning_bn,@active)').run(x);return json(res,201,product(db.prepare('SELECT * FROM products WHERE id=?').get(Number(i.lastInsertRowid))))}
