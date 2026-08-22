@@ -1,0 +1,20 @@
+IMAGE FIX — GitHub/Render
+
+Upload/replace ALL 7 files in this ZIP at the ROOT of your GitHub repository:
+- index.html
+- app.js
+- pelicancarebd-logo.png
+- spirulina.png
+- actual-cal.png
+- active-woman.png
+- teurlin.png
+
+Do not put them inside another folder.
+
+GitHub:
+Add file > Upload files > drag all 7 files > Commit changes.
+
+Render should auto-deploy the new commit.
+After deploy completes, open the site and press Ctrl+F5.
+
+This fixes the broken header logo and homepage hero/category/promo images.
