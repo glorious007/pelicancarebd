@@ -1,0 +1,18 @@
+PelicanCarebd Footer Update
+
+Upload/replace these 3 files in your GitHub repository ROOT:
+1. index.html
+2. styles.css
+3. pelicancarebd-logo.png
+
+GitHub > Add file > Upload files > upload these files > Commit changes.
+
+Render should auto-deploy.
+After deploy finishes, open the website and press Ctrl+F5.
+
+Updated:
+- Final PelicanCarebd footer logo
+- Phone: 01829-463550
+- Email: info@pelicancarebd.com
+- WhatsApp Order button -> +8801829463550
+- pelicancarebd.com footer branding
