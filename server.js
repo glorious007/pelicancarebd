@@ -21,6 +21,136 @@ async function handle(req,res){const u=new URL(req.url,`http://${req.headers.hos
   if(method==='GET'&&p==='/api/products')return json(res,200,db.prepare('SELECT * FROM products WHERE active=1 ORDER BY id DESC').all().map(product));
   if(method==='GET'&&p==='/api/orders/track'){const o=db.prepare('SELECT order_code,status,payment_status,total,created_at FROM orders WHERE order_code=? AND phone=?').get(u.searchParams.get('id')||'',u.searchParams.get('phone')||'');return o?json(res,200,o):json(res,404,{error:'Order not found'})}
   if(method==='POST'&&p==='/api/orders'){const b=await body(req);if(!b.name||!/^01\d{9}$/.test(String(b.phone||''))||!b.district||!b.address||!Array.isArray(b.items)||!b.items.length)return json(res,400,{error:'Invalid order data'});if(b.payment!=='cod')return json(res,400,{error:'Online payment is not enabled yet'});db.exec('BEGIN');try{let subtotal=0;const items=[];for(const i of b.items){const pr=db.prepare('SELECT * FROM products WHERE id=? AND active=1').get(i.id);const q=Math.max(1,parseInt(i.qty||1));if(!pr)throw new Error('Product not found');if(Number(pr.stock)<q)throw new Error(`${pr.name_en} stock is insufficient`);subtotal+=Number(pr.price)*q;items.push({pr,q})}const delivery=subtotal?(b.area==='dhaka'?80:130):0,total=subtotal+delivery,code=`GC-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;const info=db.prepare('INSERT INTO orders(order_code,customer_name,phone,email,area,district,address,note,payment_method,subtotal,delivery_charge,total) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(code,String(b.name).trim(),String(b.phone),String(b.email||''),String(b.area||'outside'),String(b.district),String(b.address),String(b.note||''),'cod',subtotal,delivery,total);const oid=Number(info.lastInsertRowid),add=db.prepare('INSERT INTO order_items(order_id,product_id,product_name,product_name_bn,unit_price,quantity,line_total) VALUES(?,?,?,?,?,?,?)'),dec=db.prepare('UPDATE products SET stock=stock-?,updated_at=CURRENT_TIMESTAMP WHERE id=?');for(const {pr,q} of items){add.run(oid,pr.id,pr.name_en,pr.name_bn,pr.price,q,Number(pr.price)*q);dec.run(q,pr.id)}db.exec('COMMIT');return json(res,201,{orderCode:code,phone:String(b.phone),subtotal,delivery,total,status:'Pending'})}catch(e){db.exec('ROLLBACK');throw e}}
+  if(method==='POST'&&p==='/api/ai-chat'){
+    const b=await body(req),message=String(b.message||'').trim();
+    if(!message)return json(res,400,{error:'Message required'});
+
+    let rows=[];
+    try{
+      rows=db.prepare('SELECT id,name_en,name_bn,price,stock,description_en,description_bn,benefits_en,benefits_bn,ingredients_en,ingredients_bn,warning_en,warning_bn FROM products WHERE active=1 ORDER BY id').all();
+    }catch(e){console.error('[AI] Product context error:',e?.message||e)}
+
+    const lower=message.toLowerCase();
+    const normalize=s=>String(s||'').toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g,' ').trim();
+    const msgN=normalize(message);
+
+    // Local no-cost fallback for business/contact/order basics.
+    function localReply(){
+      const bn=/[\u0980-\u09ff]/.test(message);
+      const businessInfo=bn
+        ? 'PelicanCarebd একটি বাংলাদেশভিত্তিক bilingual wellness ও food supplement online store। যোগাযোগ: 01829-463550, Email: info@pelicancarebd.com, Website: pelicancarebd.com। Cash on Delivery আছে। ঢাকা ডেলিভারি ৳80, ঢাকার বাইরে ৳130। WhatsApp-এও অর্ডার করা যায়।'
+        : 'PelicanCarebd is a bilingual Bangladesh wellness and food-supplement online store. Contact: 01829-463550, Email: info@pelicancarebd.com, Website: pelicancarebd.com. Cash on Delivery is available. Delivery is BDT 80 in Dhaka and BDT 130 outside Dhaka. WhatsApp ordering is also available.';
+
+      if(/contact|phone|mobile|email|যোগাযোগ|মোবাইল|ফোন|ইমেইল|address|ঠিকানা|business|company|কোম্পানি/.test(lower))return businessInfo;
+      if(/delivery|shipping|ডেলিভারি|শিপিং/.test(lower))return bn?'ঢাকার মধ্যে ডেলিভারি চার্জ ৳80 এবং ঢাকার বাইরে ৳130।':'Delivery is BDT 80 inside Dhaka and BDT 130 outside Dhaka.';
+      if(/payment|cod|cash on delivery|পেমেন্ট|ক্যাশ অন ডেলিভারি/.test(lower))return bn?'বর্তমানে Cash on Delivery ব্যবহার করে অর্ডার করতে পারবেন।':'You can currently place orders using Cash on Delivery.';
+      if(/whatsapp|হোয়াটসঅ্যাপ|হোয়াটসঅ্যাপ/.test(lower))return bn?'WhatsApp order/support: 01829-463550।':'WhatsApp order/support: 01829-463550.';
+
+      const found=rows.find(x=>{
+        const a=normalize(x.name_en),bb=normalize(x.name_bn);
+        return (a&&msgN.includes(a))||(bb&&msgN.includes(bb));
+      });
+      if(found){
+        const qtyMatch=message.match(/(?:^|\s)(\d+)\s*(?:টা|টি|pcs?|piece|pieces)?/i);
+        const qty=qtyMatch?Math.max(1,Number(qtyMatch[1])):1;
+        const wantsOrder=/order|buy|purchase|অর্ডার|কিনতে|নিব|নেব|চাই/.test(lower);
+        if(wantsOrder){
+          if(Number(found.stock)<1)return bn?`${found.name_bn||found.name_en} বর্তমানে স্টকে নেই।`:`${found.name_en} is currently out of stock.`;
+          const q=Math.min(qty,Number(found.stock));
+          return (bn
+            ? `${found.name_bn||found.name_en} ${q}টি কার্টে যোগ করছি। Checkout form-এ আপনার নাম, মোবাইল ও ঠিকানা দিয়ে অর্ডার নিশ্চিত করুন।`
+            : `I’m adding ${q} × ${found.name_en} to your cart. Complete your name, phone and address in checkout to confirm the order.`)
+            + `\n[[ADD_TO_CART:${found.id}:${q}]][[OPEN_CHECKOUT]]`;
+        }
+        return bn
+          ? `${found.name_bn||found.name_en} — মূল্য ৳${found.price}, স্টক ${found.stock}। ${found.description_bn||''} ${found.benefits_bn||''}`.trim()
+          : `${found.name_en} — BDT ${found.price}, stock ${found.stock}. ${found.description_en||''} ${found.benefits_en||''}`.trim();
+      }
+
+      if(/product|পণ্য|কি কি|কী কী|list|available/.test(lower)){
+        const list=rows.slice(0,20).map(x=>`${bn?(x.name_bn||x.name_en):x.name_en} — ৳${x.price}${Number(x.stock)>0?'':' (Out of stock)'}`).join('\n');
+        return (bn?'বর্তমানে পাওয়া যাচ্ছে:\n':'Currently available:\n')+list;
+      }
+      if(/order|অর্ডার|checkout|চেকআউট/.test(lower))return bn
+        ? 'যে পণ্যটি অর্ডার করতে চান তার নাম ও পরিমাণ লিখুন—যেমন “Spirulina 2টা অর্ডার করব”। আমি কার্টে যোগ করে checkout খুলে দেব।'
+        : 'Tell me the product and quantity, for example “Order 2 Spirulina”. I can add it to the cart and open checkout.';
+      return null;
+    }
+
+    const fallback=localReply();
+
+    // If API is not configured/quota unavailable, useful basic sales flow still works locally.
+    if(!process.env.OPENAI_API_KEY){
+      return json(res,200,{reply:fallback || (/[\u0980-\u09ff]/.test(message)
+        ? 'আমি business info, product price/stock, delivery, COD ও order করতে সাহায্য করতে পারি। পণ্যের নাম লিখুন।'
+        : 'I can help with business info, product price/stock, delivery, COD and ordering. Tell me the product name.')});
+    }
+
+    const productContext=rows.map(x=>`ID ${x.id} | ${x.name_en} / ${x.name_bn} | BDT ${x.price} | stock ${x.stock} | ${x.description_en||''} | benefits: ${x.benefits_en||''} | ingredients: ${x.ingredients_en||''} | warning: ${x.warning_en||''}`).join('\n');
+
+    const instructions=`You are PelicanCarebd AI Sales Assistant for a Bangladesh bilingual food supplement and wellness e-commerce store.
+
+BUSINESS INFORMATION
+Brand: PelicanCarebd
+Website: pelicancarebd.com
+Phone / WhatsApp: 01829-463550
+Email: info@pelicancarebd.com
+Language: Bangla and English
+Payment currently available: Cash on Delivery
+Delivery charge: BDT 80 inside Dhaka; BDT 130 outside Dhaka.
+Customers can order through website checkout or WhatsApp.
+
+YOUR JOB
+1. Answer business/contact/payment/delivery questions.
+2. Answer current product name, price, stock, description, ingredients and benefits ONLY from CURRENT STORE PRODUCTS below.
+3. Help customers compare/select products based on stated nutritional goals, without diagnosis or guaranteed treatment claims.
+4. Guide customers from inquiry to order.
+5. When the customer EXPLICITLY asks to buy/order a clearly identifiable product and quantity, append exactly:
+[[ADD_TO_CART:PRODUCT_ID:QUANTITY]][[OPEN_CHECKOUT]]
+Use the real numeric product ID from the store data. Never emit an order marker unless the customer clearly asks to order/buy.
+If quantity is absent, ask the quantity instead of emitting a marker.
+For multiple explicitly requested products, emit one ADD_TO_CART marker per product, then one OPEN_CHECKOUT marker.
+Never claim an order is completed merely by adding to cart. Say checkout details must be completed and the order confirmed.
+
+HEALTH SAFETY
+Never diagnose disease, promise cure, recommend replacing prescribed medicine, or invent dosing.
+For pregnancy, breastfeeding, children, allergies, medicine interactions, chronic/serious health conditions, or uncertain dosing, recommend checking the product label and consulting a qualified doctor/pharmacist.
+Describe benefits only as nutritional/supportive benefits.
+
+LANGUAGE
+Reply in Bangla when the user writes Bangla, English when English, naturally mixed when mixed.
+Keep responses concise and sales-friendly.
+
+CURRENT STORE PRODUCTS
+${productContext}`;
+
+    try{
+      const apiResp=await fetch('https://api.openai.com/v1/responses',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':`Bearer ${process.env.OPENAI_API_KEY}`},
+        body:JSON.stringify({model:process.env.OPENAI_MODEL||'gpt-5.6',instructions,input:message,max_output_tokens:550})
+      });
+      let data={};try{data=await apiResp.json()}catch{}
+      if(!apiResp.ok){
+        const providerMsg=data?.error?.message||data?.error?.code||'AI provider error';
+        console.error(`[AI] OpenAI HTTP ${apiResp.status}: ${providerMsg}`);
+        // Quota/API failure falls back to local business/order assistant instead of breaking customer flow.
+        if(fallback)return json(res,200,{reply:fallback});
+        return json(res,200,{reply:/[\u0980-\u09ff]/.test(message)
+          ? 'AI service সাময়িকভাবে সীমিত। তবে আমি product, price, stock, delivery, COD ও order flow-এ সাহায্য করতে পারি। পণ্যের নাম লিখুন।'
+          : 'The AI service is temporarily limited, but I can still help with products, price, stock, delivery, COD and order flow. Tell me the product name.'});
+      }
+      let reply='';
+      if(typeof data.output_text==='string')reply=data.output_text;
+      if(!reply&&Array.isArray(data.output))reply=data.output.flatMap(o=>Array.isArray(o.content)?o.content:[]).map(c=>typeof c.text==='string'?c.text:'').filter(Boolean).join('\n');
+      return json(res,200,{reply:reply||fallback||'দুঃখিত, এখন উত্তর তৈরি করা যাচ্ছে না।'});
+    }catch(e){
+      console.error('[AI] Internal/connectivity error:',e?.message||e);
+      return json(res,200,{reply:fallback||(/[\u0980-\u09ff]/.test(message)
+        ? 'সংযোগ সীমিত হলেও আমি product, price, stock, delivery ও order flow-এ সাহায্য করতে পারি।'
+        : 'Even with limited connectivity, I can help with products, prices, stock, delivery and ordering.')});
+    }
+  }
   if(method==='POST'&&p==='/api/admin/login'){const b=await body(req),a=db.prepare('SELECT * FROM admins WHERE username=?').get(String(b.username||''));if(!a||!verifyPassword(String(b.password||''),a.password_hash))return json(res,401,{error:'Invalid username or password'});return json(res,200,{ok:true,username:a.username},{'Set-Cookie':`gc_admin=${encodeURIComponent(signSession(a))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200${process.env.NODE_ENV==='production'?'; Secure':''}`})}
   if(method==='POST'&&p==='/api/admin/logout')return json(res,200,{ok:true},{'Set-Cookie':'gc_admin=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
   const a=session(req);if(p.startsWith('/api/admin/')&&!a)return json(res,401,{error:'Unauthorized'});

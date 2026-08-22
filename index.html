@@ -72,4 +72,40 @@
 <div class="modal" id="checkoutModal"><div class="modal-card"><button class="x" data-close="checkoutModal">✕</button><span class="eyebrow" data-bn="চেকআউট" data-en="CHECKOUT">চেকআউট</span><h2 data-bn="অর্ডার সম্পন্ন করুন" data-en="Complete your order">অর্ডার সম্পন্ন করুন</h2><form id="checkoutForm" novalidate><div class="two"><input required id="name" placeholder="নাম / Name"><input required id="phone" inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX / +8801XXXXXXXXX"></div><input id="email" type="email" placeholder="Email (optional)"><div class="two"><select id="area"><option value="dhaka">Dhaka</option><option value="outside">Outside Dhaka</option></select><input required id="district" placeholder="জেলা / District"></div><textarea required id="address" placeholder="সম্পূর্ণ ঠিকানা / Full address"></textarea><select id="payment"><option value="cod">Cash on Delivery</option><option value="online">Online Payment (Gateway setup required)</option></select><textarea id="note" placeholder="অতিরিক্ত নির্দেশনা / Delivery note (optional)"></textarea><div id="checkoutError" class="checkout-error" role="alert" aria-live="assertive"></div><div class="checkoutTotal" id="checkoutTotal"></div><div class="notice" data-bn="Live online payment চালুর জন্য merchant credentials প্রয়োজন। বর্তমানে COD order সম্পূর্ণভাবে কাজ করবে।" data-en="Merchant credentials are required to enable live online payment. COD orders work in this build.">Live online payment চালুর জন্য merchant credentials প্রয়োজন। বর্তমানে COD order সম্পূর্ণভাবে কাজ করবে।</div><button type="button" id="confirmOrderBtn" class="primary full" data-bn="অর্ডার কনফার্ম করুন" data-en="Confirm order">অর্ডার কনফার্ম করুন</button></form><div id="orderSuccess" class="success hidden"></div></div></div>
 <div class="modal" id="policyModal"><div class="modal-card policy"><button class="x" data-close="policyModal">✕</button><div id="policyContent"></div></div></div>
 <div class="modal" id="adminModal"><div class="modal-card admin"><button class="x" data-close="adminModal">✕</button><div class="admin-head"><div><span class="eyebrow">ADMIN</span><h2 data-bn="Store Dashboard" data-en="Store Dashboard">Store Dashboard</h2></div><button class="secondary" id="exportOrders" data-bn="CSV Export" data-en="Export CSV">CSV Export</button></div><div class="stats" id="adminStats"></div><div class="admin-tabs"><button class="active" data-tab="orders" data-bn="অর্ডার" data-en="Orders">অর্ডার</button><button data-tab="products" data-bn="পণ্য" data-en="Products">পণ্য</button><button data-tab="add" data-bn="নতুন পণ্য" data-en="Add Product">নতুন পণ্য</button></div><div id="adminPanel"></div></div></div>
-<button class="admin-fab" id="adminBtn" title="Admin">⚙</button><div id="siteToast" class="site-toast" role="status" aria-live="polite"></div><script src="app.js?v=20260822-3"></script></body></html>
+<button class="admin-fab" id="adminBtn" title="Admin">⚙</button><div id="siteToast" class="site-toast" role="status" aria-live="polite"></div><script src="app.js?v=20260822-ai2"></script>
+<!-- PelicanCarebd AI Assistant -->
+<button id="aiAgentFab" class="ai-agent-fab" aria-label="AI Assistant">✦</button>
+<div id="aiAgentPanel" class="ai-agent-panel" aria-hidden="true">
+  <div class="ai-agent-head">
+    <div>
+      <strong>PelicanCare AI</strong>
+      <small data-bn="পণ্য ও অর্ডার সহকারী" data-en="Product & order assistant">পণ্য ও অর্ডার সহকারী</small>
+    </div>
+    <button id="aiAgentClose" aria-label="Close">×</button>
+  </div>
+  <div id="aiAgentMessages" class="ai-agent-messages">
+    <div class="ai-msg bot" data-bn="আসসালামু আলাইকুম 👋 আমি PelicanCarebd AI Assistant। পণ্য, উপকারিতা, ব্যবহার, দাম, স্টক বা অর্ডার সম্পর্কে জানতে পারেন।" data-en="Hello 👋 I’m the PelicanCarebd AI Assistant. Ask me about products, benefits, usage, prices, stock, or ordering.">আসসালামু আলাইকুম 👋 আমি PelicanCarebd AI Assistant। পণ্য, উপকারিতা, ব্যবহার, দাম, স্টক বা অর্ডার সম্পর্কে জানতে পারেন।</div>
+  </div>
+  <div class="ai-agent-quick">
+    <button data-aiq="কোন কোন পণ্য আছে?">পণ্য দেখুন</button>
+    <button data-aiq="আমার জন্য কোন পণ্য উপযুক্ত হতে পারে?">পণ্য নির্বাচন</button>
+    <button data-aiq="কিভাবে অর্ডার করব?">অর্ডার সহায়তা</button>
+  </div>
+  <form id="aiAgentForm" class="ai-agent-form">
+    <input id="aiAgentInput" type="text" maxlength="500" placeholder="আপনার প্রশ্ন লিখুন..." autocomplete="off">
+    <button type="submit">➤</button>
+  </form>
+  <a class="ai-whatsapp-handoff" target="_blank" rel="noopener" href="https://wa.me/8801829463550?text=Assalamu%20Alaikum%2C%20I%20need%20help%20from%20PelicanCarebd.">WhatsApp-এ কথা বলুন</a>
+</div>
+<style id="ai-agent-style">
+.ai-agent-fab{position:fixed;right:22px;bottom:22px;z-index:2100;width:58px;height:58px;border:0;border-radius:50%;background:linear-gradient(135deg,#0b643e,#1b83d1);color:#fff;font-size:25px;box-shadow:0 12px 30px rgba(0,0,0,.25);cursor:pointer}
+.ai-agent-panel{position:fixed;right:22px;bottom:92px;z-index:2100;width:min(390px,calc(100vw - 28px));height:min(610px,calc(100vh - 120px));display:none;flex-direction:column;background:#fff;border:1px solid #dce9e1;border-radius:22px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.26)}
+.ai-agent-panel.open{display:flex}.ai-agent-head{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;background:#062b20;color:#fff}.ai-agent-head strong{display:block;font-size:18px}.ai-agent-head small{display:block;color:#bfe3d0;margin-top:2px}.ai-agent-head button{border:0;background:transparent;color:#fff;font-size:28px;cursor:pointer}
+.ai-agent-messages{flex:1;overflow:auto;padding:16px;background:#f6faf7}.ai-msg{max-width:86%;padding:11px 13px;border-radius:15px;margin:0 0 10px;line-height:1.5;font-size:14px;white-space:pre-wrap}.ai-msg.bot{background:#fff;border:1px solid #dce9e1;color:#163d30}.ai-msg.user{margin-left:auto;background:#0b643e;color:#fff}.ai-msg.error{background:#fff3f2;color:#8c2c23;border:1px solid #f3c7c2}
+.ai-agent-quick{display:flex;gap:7px;overflow:auto;padding:9px 12px;border-top:1px solid #e6eee9;background:#fff}.ai-agent-quick button{white-space:nowrap;border:1px solid #bcd8ca;background:#f7fbf8;color:#14543a;border-radius:20px;padding:7px 10px;cursor:pointer}
+.ai-agent-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #e6eee9;background:#fff}.ai-agent-form input{flex:1;border:1px solid #bdd5c8;border-radius:13px;padding:11px 12px;outline:none}.ai-agent-form button{width:46px;border:0;border-radius:13px;background:#0b643e;color:#fff;font-size:18px;cursor:pointer}
+.ai-whatsapp-handoff{text-align:center;padding:10px;color:#128c4b;text-decoration:none;font-weight:700;background:#f2fbf5;border-top:1px solid #e0eee5}
+@media(max-width:600px){.ai-agent-fab{right:14px;bottom:14px}.ai-agent-panel{right:14px;bottom:82px;height:min(590px,calc(100vh - 100px))}}
+</style>
+
+</body></html>

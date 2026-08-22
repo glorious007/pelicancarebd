@@ -78,6 +78,55 @@ function checkoutMessage(msg,type='error'){
   const toast=$('#siteToast');
   if(toast&&msg){toast.textContent=msg;toast.className=`site-toast show ${type==='success'?'toast-success':'toast-error'}`;clearTimeout(window.__toastTimer);window.__toastTimer=setTimeout(()=>toast.classList.remove('show'),5000)}
 }
+
+let lastInvoiceOrder=null;
+
+function invoiceDate(v){
+  try{return new Date(v||Date.now()).toLocaleString('en-BD',{dateStyle:'medium',timeStyle:'short'})}catch{return new Date().toLocaleString()}
+}
+function invoiceOrderData(o){
+  if(!o)return null;
+  return {
+    order_code:o.order_code||o.orderCode||'',
+    created_at:o.created_at||new Date().toISOString(),
+    customer_name:o.customer_name||o.name||'',
+    phone:o.phone||'',
+    email:o.email||'',
+    district:o.district||'',
+    address:o.address||'',
+    area:o.area||'',
+    payment_method:o.payment_method||o.payment||'COD',
+    status:o.status||'Pending',
+    subtotal:Number(o.subtotal||0),
+    delivery:Number(o.delivery_charge??o.delivery??0),
+    total:Number(o.total||0),
+    items:Array.isArray(o.items)?o.items:[]
+  };
+}
+function openInvoice(order){
+  const o=invoiceOrderData(order);if(!o)return;
+  const items=(o.items||[]).map(i=>{
+    const name=i.product_name||i.name||i.name_en||i.name_bn||`Product #${i.product_id||i.id||''}`;
+    const qty=Number(i.qty||i.quantity||1),price=Number(i.unit_price??i.price??0);
+    return `<tr><td>${esc(name)}</td><td>${qty}</td><td>${money(price)}</td><td>${money(price*qty)}</td></tr>`;
+  }).join('');
+  const win=window.open('','_blank','width=900,height=900');
+  if(!win){alert(t('Invoice popup block হয়েছে। Browser-এ popup allow করুন।','Invoice popup was blocked. Allow popups in your browser.'));return}
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${esc(o.order_code)}</title>
+  <style>
+  *{box-sizing:border-box}body{font-family:Arial,"Noto Sans Bengali",sans-serif;margin:0;background:#f3f6f4;color:#18382d}.sheet{width:820px;max-width:96%;margin:24px auto;background:#fff;padding:34px;border:1px solid #dce7e1}.top{display:flex;justify-content:space-between;gap:30px;border-bottom:3px solid #0b643e;padding-bottom:22px}.logo{width:240px;max-height:82px;object-fit:contain;object-position:left center}.title{text-align:right}.title h1{margin:0;color:#0b643e;font-size:34px}.muted{color:#64776e}.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:24px 0}.box{border:1px solid #dce7e1;border-radius:10px;padding:15px}.box h3{margin:0 0 10px;color:#0b643e}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:12px;border-bottom:1px solid #dce7e1;text-align:left}th{background:#edf7f1}.totals{width:330px;max-width:100%;margin:20px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:7px}.totals .grand{font-size:20px;font-weight:700;border-top:2px solid #0b643e;color:#0b643e}.foot{margin-top:32px;border-top:1px solid #dce7e1;padding-top:18px;text-align:center;color:#64776e}.actions{text-align:center;margin:20px}.actions button{background:#0b643e;color:#fff;border:0;border-radius:8px;padding:11px 20px;cursor:pointer}@media print{body{background:#fff}.sheet{border:0;margin:0;width:100%;max-width:none}.actions{display:none}}@media(max-width:650px){.top,.grid{display:block}.title{text-align:left;margin-top:20px}.sheet{padding:20px}th,td{padding:8px;font-size:13px}}
+  </style></head><body><div class="sheet">
+  <div class="top"><div><img class="logo" src="${location.origin}/pelicancarebd-logo.png"><p><b>PelicanCarebd</b><br>pelicancarebd.com<br>01829-463550<br>info@pelicancarebd.com</p></div><div class="title"><h1>INVOICE</h1><p><b>Invoice No:</b> ${esc(o.order_code)}<br><b>Date:</b> ${esc(invoiceDate(o.created_at))}<br><b>Status:</b> ${esc(o.status)}</p></div></div>
+  <div class="grid"><div class="box"><h3>Bill To</h3><b>${esc(o.customer_name)}</b><br>${esc(o.phone)}${o.email?`<br>${esc(o.email)}`:''}<br>${esc(o.address)}${o.district?`, ${esc(o.district)}`:''}</div><div class="box"><h3>Order Information</h3><b>Payment:</b> ${esc(String(o.payment_method).toUpperCase())}<br><b>Delivery Area:</b> ${esc(o.area||'')}<br><b>Order ID:</b> ${esc(o.order_code)}</div></div>
+  <table><thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Total</th></tr></thead><tbody>${items||'<tr><td colspan="4">Order items</td></tr>'}</tbody></table>
+  <div class="totals"><div><span>Subtotal</span><b>${money(o.subtotal)}</b></div><div><span>Delivery Charge</span><b>${money(o.delivery)}</b></div><div class="grand"><span>Grand Total</span><span>${money(o.total)}</span></div></div>
+  <div class="foot"><b>Thank you for shopping with PelicanCarebd.</b><br>Natural Care • Better Life<br><small>This is a computer-generated invoice.</small></div>
+  </div><div class="actions"><button onclick="window.print()">Print / Save PDF</button></div></body></html>`);
+  win.document.close();
+}
+window.openInvoice=openInvoice;
+window.adminInvoice=id=>{const o=adminOrders.find(x=>Number(x.id)===Number(id));if(o)openInvoice(o)};
+
 async function placeOrder(){
   const form=$('#checkoutForm');
   const submitBtn=$('#confirmOrderBtn');
@@ -95,13 +144,15 @@ async function placeOrder(){
     if(!district)throw new Error(t('জেলার নাম লিখুন।','Please enter your district.'));
     if(!address)throw new Error(t('সম্পূর্ণ ঠিকানা লিখুন।','Please enter your full address.'));
     if($('#payment').value!=='cod')throw new Error(t('এখন শুধু Cash on Delivery চালু আছে।','Only Cash on Delivery is available right now.'));
+    const invoiceItems=cart.map(i=>{const p=products.find(x=>x.id===i.id);return {product_id:i.id,product_name:p?(lang==='bn'?p.bn:p.name):`Product #${i.id}`,qty:i.qty,unit_price:p?Number(p.price):0}});
     const payload={name,phone,email,area:$('#area').value,district,address,note:$('#note').value.trim(),payment:$('#payment').value,items:cart.map(i=>({id:i.id,qty:i.qty}))};
     if(submitBtn){submitBtn.disabled=true;submitBtn.dataset.oldText=submitBtn.textContent;submitBtn.textContent=t('অর্ডার প্রসেস হচ্ছে...','Processing order...')}
     const r=await api('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     cart=[];saveCart();await loadProducts();renderCart();
     form.classList.add('hidden');
     $('#orderSuccess').classList.remove('hidden');
-    $('#orderSuccess').innerHTML=`<h3>${t('✅ অর্ডার সফল হয়েছে!','✅ Order placed successfully!')}</h3><p>${t('আপনার Order ID','Your Order ID')}: <strong>${esc(r.orderCode)}</strong></p><p>${t('মোবাইল','Mobile')}: <strong>${esc(r.phone||phone)}</strong></p><p>${t('পণ্যের মোট','Subtotal')}: ${money(r.subtotal)}</p><p>${t('ডেলিভারি চার্জ','Delivery charge')}: ${money(r.delivery)}</p><p>${t('সর্বমোট','Grand total')}: <strong>${money(r.total)}</strong></p><p>${t('এই ID এবং মোবাইল নম্বর দিয়ে অর্ডার ট্র্যাক করতে পারবেন।','Use this ID and your mobile number to track the order.')}</p>`;
+    lastInvoiceOrder={orderCode:r.orderCode,created_at:new Date().toISOString(),name,phone:r.phone||phone,email,district,address,area:payload.area,payment:'COD',status:'Pending',subtotal:r.subtotal,delivery:r.delivery,total:r.total,items:invoiceItems};
+    $('#orderSuccess').innerHTML=`<h3>${t('✅ অর্ডার সফল হয়েছে!','✅ Order placed successfully!')}</h3><p>${t('আপনার Order ID','Your Order ID')}: <strong>${esc(r.orderCode)}</strong></p><p>${t('মোবাইল','Mobile')}: <strong>${esc(r.phone||phone)}</strong></p><p>${t('পণ্যের মোট','Subtotal')}: ${money(r.subtotal)}</p><p>${t('ডেলিভারি চার্জ','Delivery charge')}: ${money(r.delivery)}</p><p>${t('সর্বমোট','Grand total')}: <strong>${money(r.total)}</strong></p><p>${t('এই ID এবং মোবাইল নম্বর দিয়ে অর্ডার ট্র্যাক করতে পারবেন।','Use this ID and your mobile number to track the order.')}</p><button class="primary" type="button" onclick="openInvoice(lastInvoiceOrder)">${t('🧾 Invoice দেখুন / Print করুন','🧾 View / Print Invoice')}</button>`;
     checkoutMessage(t(`অর্ডার সফল হয়েছে। Order ID: ${r.orderCode}`,`Order confirmed. Order ID: ${r.orderCode}`),'success');
     const modalCard=$('#checkoutModal .modal-card');if(modalCard)modalCard.scrollTop=0;
   }catch(err){
@@ -159,7 +210,7 @@ async function renderAdminPanel(tab){
   if(!adminAuthenticated)return renderAdminLogin();
   if(tab==='orders'){
     adminOrders=await api('/api/admin/orders');
-    $('#adminPanel').innerHTML=`<div class="tablewrap"><table><thead><tr><th>ID</th><th>${t('কাস্টমার','Customer')}</th><th>${t('তারিখ','Date')}</th><th>${t('মোট','Total')}</th><th>${t('স্ট্যাটাস','Status')}</th></tr></thead><tbody>${adminOrders.map(o=>`<tr><td><b>${esc(o.order_code)}</b><br><small>${esc(o.payment_method)}</small></td><td><b>${esc(o.customer_name)}</b><br>${esc(o.phone)}<br><small>${esc(o.district)}</small></td><td>${new Date(o.created_at+'Z').toLocaleString()}</td><td>${money(o.total)}</td><td><select onchange="updateStatus(${o.id},this.value)">${['Pending','Confirmed','Processing','Shipped','Delivered','Cancelled','Returned'].map(s=>`<option ${o.status===s?'selected':''}>${s}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+    $('#adminPanel').innerHTML=`<div class="tablewrap"><table><thead><tr><th>ID</th><th>${t('কাস্টমার','Customer')}</th><th>${t('তারিখ','Date')}</th><th>${t('মোট','Total')}</th><th>${t('স্ট্যাটাস','Status')}</th><th>Invoice</th></tr></thead><tbody>${adminOrders.map(o=>`<tr><td><b>${esc(o.order_code)}</b><br><small>${esc(o.payment_method)}</small></td><td><b>${esc(o.customer_name)}</b><br>${esc(o.phone)}<br><small>${esc(o.district)}</small></td><td>${new Date(o.created_at+'Z').toLocaleString()}</td><td>${money(o.total)}</td><td><select onchange="updateStatus(${o.id},this.value)">${['Pending','Confirmed','Processing','Shipped','Delivered','Cancelled','Returned'].map(s=>`<option ${o.status===s?'selected':''}>${s}</option>`).join('')}</select></td><td><button class="secondary" onclick="adminInvoice(${o.id})">🧾 View / Print</button></td></tr>`).join('')}</tbody></table></div>`;
   } else if(tab==='products'){
     adminProducts=await api('/api/admin/products');
     $('#adminPanel').innerHTML=`<div class="product-toolbar"><div><b>${t('পণ্যসমূহ','Products')}</b><small>${adminProducts.length} ${t('টি পণ্য','items')}</small></div><button class="primary" onclick="activateAdminTab('add')">+ ${t('নতুন পণ্য','Add Product')}</button></div><div class="admin-product-list">${adminProducts.map(p=>`<article class="product-admin-card"><img src="${esc(p.img)}" onerror="this.src='spirulina.png'"><div class="product-admin-main"><b>${esc(p.name)}</b><span>${esc(p.bn)}</span><small>${money(p.price)} · Stock ${p.stock} · ${esc(p.cat)}</small></div><span class="status-pill ${p.active?'on':'off'}">${p.active?'Active':'Hidden'}</span><button class="secondary" onclick="editProduct(${p.id})">Edit</button></article>`).join('')}</div>`;
@@ -175,3 +226,76 @@ $('#adminBtn').onclick=()=>renderAdmin('orders');
 $('#exportOrders').onclick=()=>{if(!adminOrders.length)return;const rows=[['Order ID','Customer','Phone','District','Total','Status','Date'],...adminOrders.map(o=>[o.order_code,o.customer_name,o.phone,o.district,o.total,o.status,o.created_at])];const csv=rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='greencare-orders.csv';a.click();URL.revokeObjectURL(a.href)};
 
 applyLang();loadProducts();
+
+
+
+// PelicanCarebd AI Sales Assistant
+(()=>{
+ const fab=document.getElementById('aiAgentFab'),panel=document.getElementById('aiAgentPanel'),close=document.getElementById('aiAgentClose'),
+ form=document.getElementById('aiAgentForm'),input=document.getElementById('aiAgentInput'),msgs=document.getElementById('aiAgentMessages');
+ if(!fab||!panel||!form||!input||!msgs) return;
+
+ const add=(txt,cls='bot')=>{
+   const d=document.createElement('div');
+   d.className='ai-msg '+cls;
+   d.textContent=txt;
+   msgs.appendChild(d);
+   msgs.scrollTop=msgs.scrollHeight;
+ };
+
+ function addQtyToCart(id,qty){
+   const p=products.find(x=>Number(x.id)===Number(id));
+   if(!p||p.stock<1) return false;
+   qty=Math.max(1,Math.min(Number(qty)||1,Number(p.stock)||1));
+   const x=cart.find(i=>Number(i.id)===Number(id));
+   if(x)x.qty=Math.min((Number(x.qty)||0)+qty,p.stock);
+   else cart.push({id:p.id,qty});
+   return true;
+ }
+
+ function applyAgentActions(raw){
+   let text=String(raw||'');
+   let changed=false, shouldCheckout=false;
+   text=text.replace(/\[\[ADD_TO_CART:(\d+):(\d+)\]\]/g,(_,id,qty)=>{
+     if(addQtyToCart(id,qty))changed=true;
+     return '';
+   });
+   text=text.replace(/\[\[OPEN_CHECKOUT\]\]/g,()=>{shouldCheckout=true;return ''});
+   if(changed){saveCart();renderCart()}
+   if(shouldCheckout&&cart.length){
+     closeCart();
+     $('#checkoutForm')?.classList.remove('hidden');
+     $('#orderSuccess')?.classList.add('hidden');
+     updateCheckout();
+     openModal('checkoutModal');
+   }else if(changed){
+     openCart();
+   }
+   return text.replace(/\n{3,}/g,'\n\n').trim();
+ }
+
+ const open=()=>{panel.classList.add('open');panel.setAttribute('aria-hidden','false');setTimeout(()=>input.focus(),100)};
+ fab.onclick=open;
+ close.onclick=()=>{panel.classList.remove('open');panel.setAttribute('aria-hidden','true')};
+ document.querySelectorAll('[data-aiq]').forEach(b=>b.onclick=()=>{input.value=b.dataset.aiq;form.requestSubmit()});
+
+ form.onsubmit=async e=>{
+   e.preventDefault();
+   const q=input.value.trim(); if(!q)return;
+   add(q,'user'); input.value=''; input.disabled=true;
+   const wait=document.createElement('div');wait.className='ai-msg bot';wait.textContent='...';msgs.appendChild(wait);msgs.scrollTop=msgs.scrollHeight;
+   try{
+     const r=await fetch('/api/ai-chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:q,language:(window.currentLang||document.documentElement.lang||'bn')})});
+     let d={};try{d=await r.json()}catch(_){}
+     wait.remove();
+     if(!r.ok)throw new Error(`HTTP ${r.status}: ${d.error||d.message||'AI service unavailable'}`);
+     const clean=applyAgentActions(d.reply||'');
+     if(clean)add(clean,'bot');
+   }catch(err){
+     wait.remove();
+     const msg=String(err&&err.message?err.message:err||'Unknown error');
+     add('AI Error: '+msg,'error');
+     console.error('[PelicanCare AI]',err);
+   }finally{input.disabled=false;input.focus()}
+ };
+})();

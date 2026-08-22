@@ -4,11 +4,6 @@
   "private": true,
   "description": "Bilingual supplement ecommerce store with SQLite database and secure admin panel",
   "main": "server.js",
-  "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
-  },
-  "engines": {
-    "node": ">=22.5.0"
-  }
+  "scripts": {"start":"node server.js","dev":"node server.js"},
+  "engines": {"node": ">=22.5.0"}
 }
